@@ -2,8 +2,10 @@ name: EPG Data Update
 
 on:
   schedule:
-    - cron: '0 16,22,4,10 * * *'
-  workflow_dispatch:
+    # ⏰ 定时任务：将时间错开整点以减少排队延迟
+    # UTC 4:17, 10:17, 16:17, 22:17 对应北京时间 12:17, 18:17, 00:17, 06:17
+    - cron: '17 4,10,16,22 * * *'
+  workflow_dispatch: # 支持手动触发
 
 concurrency:
   group: epg-workflow
@@ -14,6 +16,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    
+    # 🌟 关键修复：强制 Runner 使用东八区时区
+    # 这样不需要修改 process_epg.py，脚本内部获取的 datetime.now() 就是北京时间
+    env:
+      TZ: Asia/Shanghai
 
     steps:
     - name: Checkout repository
@@ -31,6 +38,19 @@ jobs:
 
     - name: Process EPG data
       run: python scripts/process_epg.py
+
+    # ================= 合并进来的 Hash 计算步骤 =================
+    - name: Compute epg_data.json hash
+      run: |
+        python - <<'PY'
+        import hashlib, pathlib
+        p = pathlib.Path('epg_data/epg_data.json')
+        if not p.exists():
+            raise SystemExit("epg_data/epg_data.json not found")
+        h = hashlib.md5(p.read_bytes()).hexdigest()
+        pathlib.Path(str(p) + '.hash').write_text(h, encoding='utf-8')
+        print("new hash:", h)
+        PY
 
     - name: Commit and push changes
       run: |
